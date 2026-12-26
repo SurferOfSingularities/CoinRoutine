@@ -1,7 +1,5 @@
 package dev.coinroutine.app.core.domain
 
-import coinroutine.composeapp.generated.resources.Res
-
 sealed interface Result<out D, out E: Error> {
     data class Success<out D>(val data: D): Result<D, Nothing>
     data class Error<out E: dev.coinroutine.app.core.domain.Error>(val error: E): Result<Nothing, E>
