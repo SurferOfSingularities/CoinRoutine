@@ -3,6 +3,10 @@ package dev.coinroutine.app.core.domain
 sealed interface Result<out D, out E: Error> {
     data class Success<out D>(val data: D): Result<D, Nothing>
     data class Error<out E: dev.coinroutine.app.core.domain.Error>(val error: E): Result<Nothing, E>
+
+    companion object {
+        val EmptySuccess = Success(Unit)
+    }
 }
 
 typealias EmptyResult<E> = Result<Unit, E>
@@ -33,4 +37,3 @@ inline fun <T, E: Error> Result<T, E>.onError(action: (E) -> Unit): Result<T, E>
     }
     is Result.Success -> this
 }
-

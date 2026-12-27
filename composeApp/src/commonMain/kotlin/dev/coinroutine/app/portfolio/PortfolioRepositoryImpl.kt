@@ -1,5 +1,6 @@
 package dev.coinroutine.app.portfolio
 
+import androidx.sqlite.SQLiteException
 import dev.coinroutine.app.coins.domain.api.CoinsRemoteDataSource
 import dev.coinroutine.app.core.domain.DataError
 import dev.coinroutine.app.core.domain.EmptyResult
@@ -9,11 +10,13 @@ import dev.coinroutine.app.core.domain.onSuccess
 import dev.coinroutine.app.portfolio.data.local.BalanceDao
 import dev.coinroutine.app.portfolio.data.local.PortfolioDao
 import dev.coinroutine.app.portfolio.data.local.UserBalanceEntity
+import dev.coinroutine.app.portfolio.data.mapper.toPortfolioCoinEntity
 import dev.coinroutine.app.portfolio.data.mapper.toPortfolioCoinModel
 import dev.coinroutine.app.portfolio.domain.PortfolioCoinModel
 import dev.coinroutine.app.portfolio.domain.PortfolioRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlin.collections.emptyList
@@ -79,23 +82,55 @@ class PortfolioRepositoryImpl(
     }
 
     override suspend fun savePortfolioCoin(portfolioCoinModel: PortfolioCoinModel): EmptyResult<DataError.Local> {
-        TODO("Not yet implemented")
+       try {
+           portfolioDao.insert(portfolioCoinModel.toPortfolioCoinEntity())
+           return Result.EmptySuccess
+       } catch (e: SQLiteException) {
+           return Result.Error(DataError.Local.DISK_FULL)
+       }
     }
 
     override suspend fun removeCoinFromPortfolio(coinInd: String) {
-        TODO("Not yet implemented")
+        portfolioDao.deletePortfolioItem(coinInd)
     }
 
     override fun calculateTotalPortfolioValue(): Flow<Result<Double, DataError.Remote>> {
-        TODO("Not yet implemented")
+        return portfolioDao.getAllOwnedCoins().flatMapLatest { portfolioCoins ->
+            flow {
+                if (portfolioCoins.isEmpty())
+                    emit(Result.Success(0.0))
+                else {
+                    val apiResult = coinsRemoteDataSource.getListOfCoins()
+
+                    apiResult
+                        .onSuccess { coinsDto ->
+                            val totalValue = portfolioCoins.sumOf { ownedCoin ->
+                                val coinPrice = coinsDto.data.coins.find { it.uuid == ownedCoin.coinId }?.price ?: 0.0
+                                ownedCoin.amountOwned * coinPrice
+                            }
+                            emit(Result.Success(totalValue))
+                        }
+                        .onError { error ->
+                        emit(Result.Error(error))
+                    }
+                }
+            }.catch {
+                emit(Result.Error(DataError.Remote.UNKNOWN))
+            }
+        }
     }
 
     override fun totalBalanceFlow(): Flow<Result<Double, DataError.Remote>> {
-        TODO("Not yet implemented")
+        return combine(calculateTotalPortfolioValue(), cashBalanceFlow()) { totalPortfolioValue, cashBalance ->
+            when (totalPortfolioValue) {
+                is Result.Success -> Result.Success(totalPortfolioValue.data + cashBalance)
+                is Result.Error -> totalPortfolioValue
+            }
+        }
     }
 
     override fun cashBalanceFlow(): Flow<Double> {
-        TODO("Not yet implemented")
+        return flow { emit(balanceDao.getCashBalance() ?: 10000.0) }
     }
 
     override suspend fun updateCashBalance(newBalance: Double) {
